@@ -1,0 +1,29 @@
+name: Refresh Instagram token
+
+# Instagram long-lived tokens expire after 60 days. This refreshes it on the
+# 1st of every month and saves the new one back into the IG_ACCESS_TOKEN secret.
+# Needs a GH_PAT secret: a fine-grained token for this repo with
+# "Secrets: Read and write" permission.
+
+on:
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refresh and store token
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          RESP=$(curl -sf "https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${IG_ACCESS_TOKEN}")
+          NEW=$(echo "$RESP" | jq -r .access_token)
+          if [ -z "$NEW" ] || [ "$NEW" = "null" ]; then
+            echo "Refresh failed"; exit 1
+          fi
+          echo "::add-mask::$NEW"
+          gh secret set IG_ACCESS_TOKEN --repo "$GITHUB_REPOSITORY" --body "$NEW"
+          echo "Token refreshed, valid for another $(echo "$RESP" | jq .expires_in) seconds"

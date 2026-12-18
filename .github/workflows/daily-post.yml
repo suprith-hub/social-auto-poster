@@ -1,0 +1,79 @@
+name: Daily social post
+
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 02:30 UTC = 08:00 IST, every day
+  workflow_dispatch:         # "Run workflow" button for manual runs / tests
+    inputs:
+      date:
+        description: "Date to post (YYYY-MM-DD). Blank = today (IST)"
+        required: false
+      dry_run:
+        description: "Dry run (check only, post nothing)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write            # to commit posted.json
+
+concurrency:
+  group: daily-social-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Post today's content
+        env:
+          X_CLIENT_ID: ${{ secrets.X_CLIENT_ID }}
+          X_CLIENT_SECRET: ${{ secrets.X_CLIENT_SECRET }}
+          X_REFRESH_TOKEN: ${{ secrets.X_REFRESH_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IMAGE_HOST: ${{ vars.IMAGE_HOST || 'github' }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          ARGS=()
+          if [ -n "$INPUT_DATE" ]; then ARGS+=(--date "$INPUT_DATE"); fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          python poster.py "${ARGS[@]}"
+
+      # X hands out a new refresh token on every use and the old one stops
+      # working, so store the new one back in the secret (needs GH_PAT).
+      - name: Save new X refresh token
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+        run: |
+          if [ -s .x_refresh_token ]; then
+            echo "::add-mask::$(cat .x_refresh_token)"
+            gh secret set X_REFRESH_TOKEN --repo "$GITHUB_REPOSITORY" < .x_refresh_token
+            rm -f .x_refresh_token
+            echo "X refresh token updated"
+          fi
+
+      - name: Save posted log
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain posted.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add posted.json
+            git commit -m "Record posts for $(TZ=Asia/Kolkata date +%F)"
+            git push
+          fi
