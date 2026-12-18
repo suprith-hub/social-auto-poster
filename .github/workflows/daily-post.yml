@@ -12,6 +12,11 @@ on:
         description: "Dry run (check only, post nothing)"
         type: boolean
         default: false
+      only:
+        description: "Only post to one platform"
+        type: choice
+        options: [both, x, instagram]
+        default: both
 
 permissions:
   contents: write            # to commit posted.json
@@ -47,10 +52,12 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           INPUT_DATE: ${{ inputs.date }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_ONLY: ${{ inputs.only }}
         run: |
           ARGS=()
           if [ -n "$INPUT_DATE" ]; then ARGS+=(--date "$INPUT_DATE"); fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
+          if [ "$INPUT_ONLY" = "x" ] || [ "$INPUT_ONLY" = "instagram" ]; then ARGS+=(--only "$INPUT_ONLY"); fi
           python poster.py "${ARGS[@]}"
 
       # X hands out a new refresh token on every use and the old one stops
